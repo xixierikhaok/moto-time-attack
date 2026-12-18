@@ -2,6 +2,6 @@
 
 [ext_resource type="Script" path="res://scripts/track.gd" id="1"]
 
-[node name="Mandalika" type="Node2D"]
+[node name="Mandalika" type="Node3D"]
 script = ExtResource("1")
 track_id = "mandalika"
