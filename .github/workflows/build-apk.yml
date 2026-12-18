@@ -8,78 +8,41 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container:
-      image: barichello/godot-ci:4.3
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cek struktur proyek
-        run: |
-          test -f project.godot || { echo "project.godot tidak ada di root"; exit 1; }
-          test -f export_presets.cfg || { echo "export_presets.cfg tidak ada di root"; exit 1; }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
 
       - name: Pasang build-tools dan platform
         run: |
-          SDK="/usr/lib/android-sdk"
-          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          test -x "$SDKMANAGER" || { echo "sdkmanager tidak ditemukan"; exit 1; }
-          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK" \
-            "build-tools;33.0.2" "build-tools;34.0.0" \
-            "platforms;android-33" "platforms;android-34" \
-            "platform-tools"
-          ls "$SDK/build-tools"
-
-      - name: Tulis config Godot
-        run: |
-          SDK="/usr/lib/android-sdk"
-          JAVA_BIN=$(readlink -f "$(command -v java)")
-          JAVA_PATH=$(dirname "$(dirname "$JAVA_BIN")")
-          for CFG in "/root/.config/godot" "$HOME/.config/godot"; do
-            mkdir -p "$CFG"
-            printf '%s\n' \
-              '[gd_resource type="EditorSettings" format=3]' \
-              '' \
-              '[resource]' \
-              "export/android/java_sdk_path = \"$JAVA_PATH\"" \
-              "export/android/android_sdk_path = \"$SDK\"" \
-              > "$CFG/editor_settings-4.3.tres"
-          done
-          cat /root/.config/godot/editor_settings-4.3.tres
-
-      - name: Salin export template
-        run: |
-          for DEST in "/root/.local/share/godot/export_templates" "$HOME/.local/share/godot/export_templates"; do
-            mkdir -p "$DEST"
-            cp -rn /root/.local/share/godot/export_templates/. "$DEST/" 2>/dev/null || true
-          done
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "build-tools;34.0.0" "platforms;android-34" "platform-tools"
 
       - name: Buat debug keystore
         run: |
-          keytool -genkey -v -keystore /tmp/debug.keystore -storepass android \
+          keytool -genkey -v -keystore $RUNNER_TEMP/debug.keystore -storepass android \
             -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
             -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Import assets
-        run: godot --headless --import
-
-      - name: Export APK (log lengkap)
+      - name: Export APK dengan Godot
+        uses: firebelley/godot-export@v6.0.0
         env:
-          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/debug.keystore
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
-        run: |
-          mkdir -p build
-          godot --headless --verbose --export-debug "Android" build/moto.apk > build/export-log.txt 2>&1 || true
-          cat build/export-log.txt
-          test -f build/moto.apk
-
-      - name: Simpan log export
-        if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: export-log
-          path: build/export-log.txt
+          godot_executable_download_url: https://downloads.tuxfamily.org/godotengine/4.3/Godot_v4.3-stable_linux.x86_64.zip
+          godot_export_templates_download_url: https://downloads.tuxfamily.org/godotengine/4.3/Godot_v4.3-stable_export_templates.tpz
+          relative_project_path: ./
+          archive_output: false
+
+      - name: Pastikan APK ada
+        run: test -f build/moto.apk
 
       - uses: actions/upload-artifact@v4
         with:
