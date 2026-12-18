@@ -1,0 +1,29 @@
+name: Diagnosis
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diagnosis:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - name: Lokasi SDK dan build-tools
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          echo "HOME=$HOME"
+          echo "XDG_CONFIG_HOME=$XDG_CONFIG_HOME"
+          find / -type d -name "build-tools" 2>/dev/null | head -n 20
+          find / -type f -name sdkmanager 2>/dev/null | head -n 5
+
+      - name: Cari config Godot dan path yang dibaca
+        run: |
+          find / -name "editor_settings*" 2>/dev/null | head -n 20
+          find / -path "*godot*" -name "*.tres" 2>/dev/null | head -n 20
+
+      - name: Cek Godot sendiri
+        run: |
+          godot --version
+          godot --headless --verbose --quit 2>&1 | grep -i -E "sdk|build.tools|java|config|path" | head -n 40 || true
