@@ -27,14 +27,15 @@ jobs:
       - name: Pasang build-tools 33.0.2
         run: |
           SDK="${ANDROID_HOME:-/opt/android-sdk}"
-          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          if [ -x "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --licenses > /dev/null || true
-            "$SDKMANAGER" "build-tools;33.0.2" "platforms;android-33" "platform-tools"
-          else
-            echo "sdkmanager tidak ditemukan di $SDK"
-            exit 1
-          fi
+          echo "SDK: $SDK"
+          SDKMANAGER=$(find "$SDK" -path "*cmdline-tools*" -name sdkmanager -type f | head -n 1)
+          echo "sdkmanager: $SDKMANAGER"
+          test -n "$SDKMANAGER" || { echo "sdkmanager tidak ditemukan"; exit 1; }
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK" "build-tools;33.0.2" "platforms;android-33" "platform-tools"
+          echo "Isi build-tools:"
+          ls "$SDK/build-tools"
+          test -d "$SDK/build-tools/33.0.2" || { echo "build-tools 33.0.2 tidak terpasang"; exit 1; }
 
       - name: Tulis lokasi Java dan Android SDK ke Editor Settings Godot
         run: |
@@ -43,8 +44,6 @@ jobs:
           SDK_PATH="${ANDROID_HOME:-/opt/android-sdk}"
           echo "Java: $JAVA_HOME_PATH"
           echo "Android SDK: $SDK_PATH"
-          test -x "$JAVA_HOME_PATH/bin/java" || { echo "Java tidak ditemukan"; exit 1; }
-          test -d "$SDK_PATH" || { echo "Android SDK tidak ditemukan"; exit 1; }
           CFG_DIR="$HOME/.config/godot"
           mkdir -p "$CFG_DIR"
           cat > "$CFG_DIR/editor_settings-4.3.tres" << EOF
