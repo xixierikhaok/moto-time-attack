@@ -19,19 +19,10 @@ jobs:
           test -f project.godot || { echo "project.godot tidak ada di root"; exit 1; }
           test -f export_presets.cfg || { echo "export_presets.cfg tidak ada di root"; exit 1; }
 
-      - name: Diagnosis lokasi SDK, Java, dan template
-        run: |
-          echo "HOME=$HOME"
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "JAVA_HOME=$JAVA_HOME"
-          ls -d /opt/*sdk* /usr/lib/android-sdk /usr/lib/jvm/* 2>/dev/null || true
-          ls -d /root/.local/share/godot/export_templates/* 2>/dev/null || true
-
       - name: Salin export template ke HOME yang dipakai Godot
         run: |
           mkdir -p "$HOME/.local/share/godot/export_templates"
           cp -r /root/.local/share/godot/export_templates/* "$HOME/.local/share/godot/export_templates/"
-          ls -R "$HOME/.local/share/godot/export_templates" | head -n 30
 
       - name: Pasang build-tools 33.0.2
         run: |
@@ -41,9 +32,29 @@ jobs:
             yes | "$SDKMANAGER" --licenses > /dev/null || true
             "$SDKMANAGER" "build-tools;33.0.2" "platforms;android-33" "platform-tools"
           else
-            echo "sdkmanager tidak ditemukan di $SDK, cek log diagnosis"
+            echo "sdkmanager tidak ditemukan di $SDK"
             exit 1
           fi
+
+      - name: Tulis lokasi Java dan Android SDK ke Editor Settings Godot
+        run: |
+          JAVA_BIN=$(readlink -f "$(command -v java)")
+          JAVA_HOME_PATH=$(dirname "$(dirname "$JAVA_BIN")")
+          SDK_PATH="${ANDROID_HOME:-/opt/android-sdk}"
+          echo "Java: $JAVA_HOME_PATH"
+          echo "Android SDK: $SDK_PATH"
+          test -x "$JAVA_HOME_PATH/bin/java" || { echo "Java tidak ditemukan"; exit 1; }
+          test -d "$SDK_PATH" || { echo "Android SDK tidak ditemukan"; exit 1; }
+          CFG_DIR="$HOME/.config/godot"
+          mkdir -p "$CFG_DIR"
+          cat > "$CFG_DIR/editor_settings-4.3.tres" << EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME_PATH"
+          export/android/android_sdk_path = "$SDK_PATH"
+          EOF
+          cat "$CFG_DIR/editor_settings-4.3.tres"
 
       - name: Buat debug keystore
         run: |
@@ -52,14 +63,10 @@ jobs:
             -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Import assets
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
         run: godot --headless --import
 
       - name: Export APK
         env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
-          JAVA_HOME: ${{ env.JAVA_HOME }}
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
