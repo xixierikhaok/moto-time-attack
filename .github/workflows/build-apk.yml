@@ -19,47 +19,39 @@ jobs:
           test -f project.godot || { echo "project.godot tidak ada di root"; exit 1; }
           test -f export_presets.cfg || { echo "export_presets.cfg tidak ada di root"; exit 1; }
 
-      - name: Salin export template ke HOME yang dipakai Godot
-        run: |
-          mkdir -p "$HOME/.local/share/godot/export_templates"
-          cp -r /root/.local/share/godot/export_templates/* "$HOME/.local/share/godot/export_templates/"
-
-      - name: Tentukan SDK dan Java, lalu simpan ke environment
-        run: |
-          SDK="${ANDROID_HOME:-/opt/android-sdk}"
-          JAVA_BIN=$(readlink -f "$(command -v java)")
-          JAVA_HOME_PATH=$(dirname "$(dirname "$JAVA_BIN")")
-          echo "ANDROID_HOME=$SDK" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=$SDK" >> $GITHUB_ENV
-          echo "JAVA_HOME=$JAVA_HOME_PATH" >> $GITHUB_ENV
-          echo "SDK: $SDK"
-          echo "Java: $JAVA_HOME_PATH"
-
       - name: Pasang build-tools 33.0.2
         run: |
-          SDKMANAGER=$(find "$ANDROID_HOME" -path "*cmdline-tools*" -name sdkmanager -type f | head -n 1)
-          test -n "$SDKMANAGER" || { echo "sdkmanager tidak ditemukan"; exit 1; }
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "build-tools;33.0.2" "platforms;android-33" "platform-tools"
-          test -d "$ANDROID_HOME/build-tools/33.0.2" || { echo "build-tools 33.0.2 tidak terpasang"; exit 1; }
-          ls "$ANDROID_HOME/build-tools"
+          SDK="/usr/lib/android-sdk"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER" || { echo "sdkmanager tidak ditemukan di $SDKMANAGER"; exit 1; }
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK" "build-tools;33.0.2" "platforms;android-33" "platform-tools"
+          test -d "$SDK/build-tools/33.0.2" || { echo "build-tools 33.0.2 tidak terpasang"; exit 1; }
 
-      - name: Tulis file pengaturan editor Godot
+      - name: Tulis config Godot ke lokasi yang dibaca
         run: |
-          for CFG_DIR in "$HOME/.config/godot" "${XDG_CONFIG_HOME:-$HOME/.config}/godot"; do
-            mkdir -p "$CFG_DIR"
-            for NAMA in editor_settings-4.tres editor_settings-4.3.tres; do
-              cat > "$CFG_DIR/$NAMA" << EOF
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/java_sdk_path = "$JAVA_HOME"
-          export/android/android_sdk_path = "$ANDROID_HOME"
-          EOF
-            done
+          SDK="/usr/lib/android-sdk"
+          JAVA_BIN=$(readlink -f "$(command -v java)")
+          JAVA_PATH=$(dirname "$(dirname "$JAVA_BIN")")
+          for CFG in "/root/.config/godot" "$HOME/.config/godot"; do
+            mkdir -p "$CFG"
+            printf '%s\n' \
+              '[gd_resource type="EditorSettings" format=3]' \
+              '' \
+              '[resource]' \
+              "export/android/java_sdk_path = \"$JAVA_PATH\"" \
+              "export/android/android_sdk_path = \"$SDK\"" \
+              > "$CFG/editor_settings-4.3.tres"
           done
-          ls -la "$HOME/.config/godot"
-          cat "$HOME/.config/godot/editor_settings-4.tres"
+          cat /root/.config/godot/editor_settings-4.3.tres
+
+      - name: Salin export template ke kedua lokasi
+        run: |
+          for DEST in "/root/.local/share/godot/export_templates" "$HOME/.local/share/godot/export_templates"; do
+            mkdir -p "$DEST"
+            cp -rn /root/.local/share/godot/export_templates/. "$DEST/" 2>/dev/null || true
+          done
+          ls -R "$HOME/.local/share/godot/export_templates" | head -n 20
 
       - name: Buat debug keystore
         run: |
