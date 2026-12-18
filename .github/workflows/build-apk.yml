@@ -13,6 +13,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Cek struktur proyek
+        run: |
+          ls -la
+          test -f project.godot || { echo "project.godot tidak ada di root"; exit 1; }
+          test -f export_presets.cfg || { echo "export_presets.cfg tidak ada di root"; exit 1; }
+
+      - name: Izin tulis
+        run: chmod -R a+rwX .
+
       - name: Buat debug keystore
         run: |
           keytool -genkey -v -keystore /tmp/debug.keystore -storepass android \
@@ -20,7 +29,7 @@ jobs:
             -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Import assets
-        run: godot --headless --import || true
+        run: godot --headless --import
 
       - name: Export APK
         env:
@@ -30,6 +39,7 @@ jobs:
         run: |
           mkdir -p build
           godot --headless --export-debug "Android" build/moto.apk
+          test -f build/moto.apk
 
       - uses: actions/upload-artifact@v4
         with:
