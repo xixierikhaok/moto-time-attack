@@ -15,20 +15,22 @@ jobs:
 
       - name: Cek struktur proyek
         run: |
-          ls -la
           test -f project.godot || { echo "project.godot tidak ada di root"; exit 1; }
           test -f export_presets.cfg || { echo "export_presets.cfg tidak ada di root"; exit 1; }
 
-      - name: Pasang build-tools 33.0.2
+      - name: Pasang build-tools dan platform
         run: |
           SDK="/usr/lib/android-sdk"
           SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          test -x "$SDKMANAGER" || { echo "sdkmanager tidak ditemukan di $SDKMANAGER"; exit 1; }
+          test -x "$SDKMANAGER" || { echo "sdkmanager tidak ditemukan"; exit 1; }
           yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK" "build-tools;33.0.2" "platforms;android-33" "platform-tools"
-          test -d "$SDK/build-tools/33.0.2" || { echo "build-tools 33.0.2 tidak terpasang"; exit 1; }
+          "$SDKMANAGER" --sdk_root="$SDK" \
+            "build-tools;33.0.2" "build-tools;34.0.0" \
+            "platforms;android-33" "platforms;android-34" \
+            "platform-tools"
+          ls "$SDK/build-tools"
 
-      - name: Tulis config Godot ke lokasi yang dibaca
+      - name: Tulis config Godot
         run: |
           SDK="/usr/lib/android-sdk"
           JAVA_BIN=$(readlink -f "$(command -v java)")
@@ -45,17 +47,7 @@ jobs:
           done
           cat /root/.config/godot/editor_settings-4.3.tres
 
-      - name: Diagnosis build-tools
-        run: |
-          echo "=== isi build-tools ==="
-          ls -la /usr/lib/android-sdk/build-tools/ || true
-          echo "=== isi 33.0.2 ==="
-          ls -la /usr/lib/android-sdk/build-tools/33.0.2/ || true
-          echo "=== log export verbose ==="
-          mkdir -p build
-          godot --headless --verbose --export-debug "Android" build/moto.apk 2>&1 | grep -i -E "build.tool|sdk|java" | head -n 40 || true
-
-      - name: Salin export template ke kedua lokasi
+      - name: Salin export template
         run: |
           for DEST in "/root/.local/share/godot/export_templates" "$HOME/.local/share/godot/export_templates"; do
             mkdir -p "$DEST"
@@ -71,15 +63,23 @@ jobs:
       - name: Import assets
         run: godot --headless --import
 
-      - name: Export APK
+      - name: Export APK (log lengkap)
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
           mkdir -p build
-          godot --headless --export-debug "Android" build/moto.apk
+          godot --headless --verbose --export-debug "Android" build/moto.apk > build/export-log.txt 2>&1 || true
+          cat build/export-log.txt
           test -f build/moto.apk
+
+      - name: Simpan log export
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: export-log
+          path: build/export-log.txt
 
       - uses: actions/upload-artifact@v4
         with:
