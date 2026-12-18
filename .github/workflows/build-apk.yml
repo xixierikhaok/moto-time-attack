@@ -45,13 +45,22 @@ jobs:
           done
           cat /root/.config/godot/editor_settings-4.3.tres
 
+      - name: Diagnosis build-tools
+        run: |
+          echo "=== isi build-tools ==="
+          ls -la /usr/lib/android-sdk/build-tools/ || true
+          echo "=== isi 33.0.2 ==="
+          ls -la /usr/lib/android-sdk/build-tools/33.0.2/ || true
+          echo "=== log export verbose ==="
+          mkdir -p build
+          godot --headless --verbose --export-debug "Android" build/moto.apk 2>&1 | grep -i -E "build.tool|sdk|java" | head -n 40 || true
+
       - name: Salin export template ke kedua lokasi
         run: |
           for DEST in "/root/.local/share/godot/export_templates" "$HOME/.local/share/godot/export_templates"; do
             mkdir -p "$DEST"
             cp -rn /root/.local/share/godot/export_templates/. "$DEST/" 2>/dev/null || true
           done
-          ls -R "$HOME/.local/share/godot/export_templates" | head -n 20
 
       - name: Buat debug keystore
         run: |
