@@ -1,0 +1,150 @@
+name: Build Apex GP APK (HD)
+
+on:
+  push:
+    branches: [main, arena/5cf82449-moto-time-attack]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Generate tekstur HD 4K (Python)
+        run: |
+          python3 -m venv /tmp/apexvenv
+          /tmp/apexvenv/bin/pip install -q pillow numpy
+          /tmp/apexvenv/bin/python apex-gp/tools/gen_hd_assets.py 2>&1 | tee gen.log
+          TOTAL=$(du -sm apex-gp/textures | cut -f1)
+          echo "::warning title=Ukuran tekstur HD::${TOTAL} MB di apex-gp/textures"
+          ls -lh apex-gp/textures | tail -25
+
+      - name: Pasang build-tools dan platform
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME PATH=$PATH" | tee sdkmanager.log
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          if ! command -v sdkmanager >/dev/null 2>&1; then
+            echo "sdkmanager tidak ada di PATH; mengunduh command line tools resmi..." | tee -a sdkmanager.log
+            curl -sL -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -q /tmp/cmdtools.zip -d "$ANDROID_HOME/cmdline-tools"
+            mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+            export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          fi
+          which sdkmanager | tee -a sdkmanager.log
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "build-tools;34.0.0" "platforms;android-34" "platform-tools" "ndk;23.2.8568313" "cmake;3.10.2.4988404" 2>&1 | tee -a sdkmanager.log
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "ANDROID_SDK_ROOT=$ANDROID_HOME"
+            echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/23.2.8568313"
+          } >> "$GITHUB_ENV"
+
+      - name: Buat debug keystore
+        run: |
+          keytool -genkey -v -keystore $RUNNER_TEMP/debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Unduh Godot dan template export 4.3 (godot-builds)
+        run: |
+          curl -sL -o /tmp/godot.zip "https://github.com/godotengine/godot-builds/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godotbin
+          chmod +x /tmp/godotbin/Godot_v4.3-stable_linux.x86_64
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          curl -sL -o /tmp/templates.tpz "https://github.com/godotengine/godot-builds/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          cp -r /tmp/templates/templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          ls "$HOME/.local/share/godot/export_templates/4.3.stable" | tee -a export.log | head -20
+
+      - name: Konfigurasi path SDK, NDK & Java di editor Godot
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          JAVA="${JAVA_HOME:-}"
+          if [ -z "$JAVA" ]; then
+            JAVA="$(dirname "$(dirname "$(readlink -f "$(which java)")")")"
+          fi
+          NDK="$SDK/ndk/23.2.8568313"
+          {
+            echo "SDK=$SDK"
+            echo "NDK=$NDK"
+            echo "JAVA=$JAVA"
+            ls -ld "$SDK" "$NDK" "$JAVA/bin/javac" "$SDK/cmake/3.10.2.4988404" 2>&1
+          } | tee -a export.log
+          /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --editor --quit 2>&1 | tee -a export.log | tail -3
+          ls -la "$HOME/.config/godot/" 2>&1 | tee -a export.log
+          FOUND=0
+          for ES in "$HOME/.config/godot"/editor_settings*.tres; do
+            [ -f "$ES" ] || continue
+            FOUND=1
+            echo "Mengedit $ES" | tee -a export.log
+            grep -v '^export/android/android_sdk_path' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
+            grep -v '^export/android/java_sdk_path' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
+            grep -v '^android/' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
+            sed -i "s|^\[resource\]|[resource]\nexport/android/android_sdk_path = \"$SDK\"\nexport/android/java_sdk_path = \"$JAVA\"|" "$ES"
+            grep -n "^export/android/" "$ES" | tee -a export.log
+          done
+          if [ "$FOUND" = "0" ]; then
+            echo "editor_settings tidak ditemukan; membuat baru" | tee -a export.log
+            mkdir -p "$HOME/.config/godot"
+            printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$SDK" "$JAVA" > "$HOME/.config/godot/editor_settings-4.3.tres"
+          fi
+
+      - name: Export APK Apex GP dengan Godot
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          mkdir -p apex-gp/build
+          /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --path apex-gp --import 2>&1 | tee -a export.log
+          /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --path apex-gp --export-debug "Android" "$PWD/apex-gp/build/apex-gp.apk" 2>&1 | tee -a export.log
+
+      - name: Pastikan APK ada dan > 300 MB
+        run: |
+          test -f apex-gp/build/apex-gp.apk
+          SIZE=$(stat -c%s apex-gp/build/apex-gp.apk)
+          echo "Ukuran APK Apex GP: $SIZE byte ($((SIZE / 1000000)) MB)"
+          echo "::warning title=Ukuran APK::${SIZE} byte"
+          test "$SIZE" -gt 314572800
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apex-gp-hd-apk
+          path: apex-gp/build/apex-gp.apk
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: apex-gp-build-diagnosis
+          path: |
+            export.log
+            sdkmanager.log
+            gen.log
+          if-no-files-found: ignore
+
+      - name: Diagnosis kegagalan
+        if: failure()
+        run: |
+          {
+            echo "## Diagnosis Build Apex GP"
+            echo '### gen.log (tekstur HD)'
+            echo '```'
+            tail -n 30 gen.log 2>/dev/null || echo "(tidak ada)"
+            echo '```'
+            echo '### sdkmanager.log'
+            echo '```'
+            tail -n 20 sdkmanager.log 2>/dev/null || echo "(tidak ada)"
+            echo '```'
+            echo '### export.log (import + export Godot)'
+            echo '```'
+            tail -n 120 export.log 2>/dev/null || echo "(tidak ada)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=Export log relevan::$(grep -iE 'android|sdk|java|keystore|template|error|failed' export.log 2>/dev/null | tail -n 40 | tr '\n' ' ' | cut -c1-6000)"

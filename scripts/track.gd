@@ -1,19 +1,17 @@
 extends Node3D
 
+const MathUtils = preload("res://scripts/math_utils.gd")
+
 const ROAD_W := 12.0
 const GRAVEL_W := 6.0
 const LAPS := 3
 # "p" = pasangan x,z. "h" = tinggi tiap titik (opsional, untuk elevasi).
 # Koordinat pendekatan, bukan denah resmi sirkuit.
 const TRACKS := {
-	"valencia": {"p": [0,0, 420,0, 520,-70, 560,-190, 470,-300, 300,-300, 220,-240, 130,-300, -60,-290, -150,-190, -110,-80, -190,10, -110,110, 10,140, 70,60, 190,110, 230,30, 120,-30]},
-	"mandalika": {"p": [0,0, 1100,0, 1180,-90, 1140,-200, 1000,-230, 920,-150, 830,-250, 650,-270, 560,-170, 420,-190, 330,-110, 180,-100, 60,-160, -40,-90, 10,20]},
-	"portimao": {
-		"p": [0,0, 300,-40, 520,-160, 600,-300, 480,-400, 360,-320, 220,-380, 60,-300, -40,-150, -120,-60, -60,80, 120,110, 260,40, 340,140, 200,220, 20,180],
-		"h": [0,2,6,10,16,20,24,22,18,12,8,4,0,3,6,2],
-	},
+	"valencia": {"p": [0,0, 300,0, 500,-10, 630,-60, 700,-150, 680,-260, 590,-345, 450,-395, 280,-410, 120,-390, 10,-330, -30,-240, -15,-150, -60,-70, -120,0, -215,25, -260,95, -215,165, -120,175, -40,150, 40,110, 75,55], "h": [0,0,1,2,3,3,2,2,3,2,1,1,0,0,1,2,2,1,1,0,0,0]},
+	"mandalika": {"p": [0,0, 360,0, 600,-10, 760,-60, 860,-150, 830,-260, 740,-330, 780,-420, 670,-500, 520,-530, 380,-500, 300,-560, 180,-520, 110,-430, 70,-330, 95,-245, 55,-160, -5,-75, -75,-15, -155,35, -185,105, -125,160, -65,110, -30,45]},
+	"portimao": {"p": [0,10, 290,-260, 330,-520, 400,-760, 370,-980, 230,-1180, 70,-1260, -90,-1150, -60,-1020, 100,-960, 220,-1000, 300,-950, 290,-870, 160,-840, -80,-860, -320,-900, -540,-940, -630,-850, -600,-700, -650,-560, -580,-430, -610,-310, -540,-200, -480,-110, -320,-30, -140,25, 40,45, 180,60, 245,45, 275,15], "h": [0,4,9,14,18,21,20,17,12,8,10,12,10,9,12,17,13,9,11,8,10,6,3,4,2,1,1,2,1,0]},
 }
-
 @export var track_id := "valencia"
 
 var pts := PackedVector3Array()
@@ -37,11 +35,14 @@ var best_ms := -1
 var last_ms := -1
 var last_idx := 0
 var lap_invalid := false
-var run_invalid := false
+# Best VALID lap of the current run only (leaderboard source). A single
+# off-track lap voids that lap, not the whole run.
+var run_best_ms := -1
 var off_track := false
 var finished := false
 var nearest_d := 0.0
 var nearest_t := 0.0
+var nearest_p := Vector2.ZERO
 
 var speed_l: Label
 var gear_l: Label
@@ -72,22 +73,15 @@ func _ready() -> void:
 	_env()
 	_build_track()
 	_build_markers()
+	_build_props()
 	_spawn()
+	_load_best_lap()
 	_build_hud()
 	run_start = Time.get_ticks_msec()
 	_update_camera(1.0)
 
 func _chaikin(p: PackedVector3Array, iters: int) -> PackedVector3Array:
-	var out := p
-	for _i in iters:
-		var nxt := PackedVector3Array()
-		for j in out.size():
-			var a := out[j]
-			var b := out[(j + 1) % out.size()]
-			nxt.append(a.lerp(b, 0.25))
-			nxt.append(a.lerp(b, 0.75))
-		out = nxt
-	return out
+	return MathUtils.chaikin(p, iters)
 
 func _mat(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -243,9 +237,21 @@ func _nearest(p: Vector3) -> int:
 			bd = d
 			best = i
 			bt = t
+			nearest_p = a + ab * t
 	nearest_d = sqrt(bd)
 	nearest_t = bt
 	return best
+
+func _load_best_lap() -> void:
+	var b := Global.load_best(track_id)
+	if b.is_empty():
+		return
+	var p: Array = b.get("path", [])
+	if p.is_empty():
+		return
+	best_ms = int(b.get("ms", -1))
+	best_splits = b.get("splits", [])
+	best_path = p
 
 func _ground_y(idx: int) -> float:
 	return lerpf(pts[idx].y, pts[(idx + 1) % n].y, nearest_t)
@@ -261,19 +267,35 @@ func _update_camera(delta: float) -> void:
 		cam.global_position = cam.global_position.lerp(want, minf(1.0, 6.0 * delta))
 		cam.look_at(bike.global_position + Vector3(0, 0.8, 0) + fwd * 4.0, Vector3.UP)
 
+# Keep the bike inside the track boundary. Walls are visual only, so without
+# this the bike can clip through them and drive off into empty space.
+func _clamp_to_track() -> void:
+	var lim := ROAD_W * 0.5 + GRAVEL_W + 0.5
+	if nearest_d <= lim:
+		return
+	var diff := Vector2(bike.position.x, bike.position.z) - nearest_p
+	var dist := diff.length()
+	if dist < 0.0001:
+		return
+	var corr := nearest_p + diff / dist * lim
+	bike.position.x = corr.x
+	bike.position.z = corr.y
+
 func _physics_process(delta: float) -> void:
 	if finished:
 		return
 	var elapsed := Time.get_ticks_msec() - run_start
+	var pre := _nearest(bike.position)
+	bike.step(delta, _ground_y(pre))
 	var idx := _nearest(bike.position)
-	bike.step(delta, _ground_y(idx))
+	_clamp_to_track()
 	_update_camera(delta)
 
+	# Use the pre-clamp distance to flag off-track (penalty) before we snap back.
 	off_track = nearest_d > ROAD_W * 0.5 + 0.5
 	if off_track:
 		bike.speed *= 0.985
 		lap_invalid = true
-		run_invalid = true
 
 	if last_idx > n * 0.8 and idx < n * 0.2:
 		_finish_lap(elapsed)
@@ -281,7 +303,6 @@ func _physics_process(delta: float) -> void:
 			return
 	elif absi(idx - last_idx) > n * 0.2:
 		lap_invalid = true
-		run_invalid = true
 
 	var cur := elapsed - lap_start
 	var frac := float(idx) / n
@@ -310,23 +331,32 @@ func _finish_lap(elapsed: int) -> void:
 	var lap_ms := elapsed - lap_start
 	var splits := [sector_t[0], sector_t[1], lap_ms]
 	last_ms = lap_ms
-	if not lap_invalid and (best_ms < 0 or lap_ms < best_ms):
-		best_ms = lap_ms
-		best_splits = splits
-		best_path = rec_path.duplicate()
+	if not lap_invalid:
+		if run_best_ms < 0 or lap_ms < run_best_ms:
+			run_best_ms = lap_ms
+		if best_ms < 0 or lap_ms < best_ms:
+			best_ms = lap_ms
+			best_splits = splits
+			best_path = rec_path.duplicate()
+			# Persist the best lap so the ghost rider works across sessions.
+			Global.save_best(track_id, best_ms, best_splits, best_path)
 	lap += 1
 	if lap >= LAPS:
 		finished = true
 		bike.speed = 0.0
-		var verdict := "Lap tidak valid, tidak masuk leaderboard" if run_invalid else "Masuk leaderboard!"
-		if not run_invalid:
-			Global.save_time(track_id, elapsed / 1000.0)
+		# Leaderboard stores this run's best VALID lap, consistent with the
+		# HUD "Best". A bad lap only voids itself, not the whole run.
+		var entered := run_best_ms >= 0
+		var verdict := "Masuk leaderboard!" if entered else "Tidak ada lap valid - tidak masuk leaderboard"
+		if entered:
+			Global.save_time(track_id, run_best_ms / 1000.0)
 		var best_txt := _fmt(best_ms) if best_ms >= 0 else "--"
 		res_l.text = "FINISH\nTotal %s\nBest %s\n%s" % [_fmt(elapsed), best_txt, verdict]
 		res_panel.visible = true
 		return
 	lap_start = elapsed
 	sector_hit = [false, false]
+	sector_t = [0, 0]
 	lap_invalid = false
 	rec_path = []
 	ghost_i = 0
@@ -351,6 +381,8 @@ func _update_hud(cur: int) -> void:
 	last_l.text = "Last " + (_fmt(last_ms) if last_ms >= 0 else "--:--")
 	if bike.crash_t > 0.0:
 		status_l.text = "CRASH!"
+	elif bike.slide > 0.45:
+		status_l.text = "SLIDE!"
 	elif off_track:
 		status_l.text = "OFF TRACK - LAP INVALID"
 	else:
@@ -360,8 +392,7 @@ func _sec(i: int) -> String:
 	return _fmt(sector_t[i]) if sector_hit[i] else "--"
 
 func _fmt(ms: int) -> String:
-	var s := ms / 1000.0
-	return "%d:%06.3f" % [int(s) / 60, fmod(s, 60.0)]
+	return MathUtils.fmt(ms)
 
 func _build_hud() -> void:
 	var hud := CanvasLayer.new()
@@ -431,3 +462,231 @@ func _corner_btn(hud: Node, t: String, right_m: float, bottom_m: float, w: float
 	b.offset_top = -bottom_m - h
 	hud.add_child(b)
 	return b
+
+# --- Dressing sirkuit: gantry, tribun, lampu sorot, tumpukan ban, papan iklan, pohon ---
+
+func _score_cmp(x: Array, y: Array) -> bool:
+	return float(x[0]) > float(y[0])
+
+func _mi(mesh: Mesh, mat: Material, pos: Vector3, rot_y := 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation.y = rot_y
+	add_child(mi)
+	return mi
+
+func _box(size: Vector3, mat: Material, pos: Vector3, rot_y := 0.0) -> MeshInstance3D:
+	var bm := BoxMesh.new()
+	bm.size = size
+	return _mi(bm, mat, pos, rot_y)
+
+func _cyl(r: float, h: float, mat: Material, pos: Vector3) -> MeshInstance3D:
+	var cm := CylinderMesh.new()
+	cm.top_radius = r
+	cm.bottom_radius = r
+	cm.height = h
+	return _mi(cm, mat, pos)
+
+func _track_bbox() -> Rect2:
+	var mn := Vector2(1e9, 1e9)
+	var mx := Vector2(-1e9, -1e9)
+	for p in pts:
+		mn.x = minf(mn.x, p.x)
+		mn.y = minf(mn.y, p.z)
+		mx.x = maxf(mx.x, p.x)
+		mx.y = maxf(mx.y, p.z)
+	return Rect2(mn, mx - mn)
+
+func _gantry() -> void:
+	var s := _side(0)
+	var y := _yaw(0)
+	var dark := _mat(Color(0.16, 0.18, 0.24))
+	for sg in [-1.0, 1.0]:
+		var pp: Vector3 = pts[0] + s * sg * 9.0
+		_box(Vector3(0.8, 6.5, 0.8), dark, Vector3(pp.x, pts[0].y + 3.25, pp.z), y)
+	_box(Vector3(19.5, 1.5, 0.7), _mat(Color(0.08, 0.1, 0.22)), Vector3(pts[0].x, pts[0].y + 6.1, pts[0].z), y)
+	_box(Vector3(19.5, 0.3, 0.75), _mat(Color(0.9, 0.9, 0.88)), Vector3(pts[0].x, pts[0].y + 5.25, pts[0].z), y)
+	var tg := (pts[1] - pts[0])
+	tg.y = 0.0
+	tg = tg.normalized()
+	var wm := _mat(Color(0.92, 0.92, 0.9))
+	for g in 6:
+		for sg2 in [-2.8, 2.8]:
+			var c: Vector3 = pts[0] - tg * (9.0 + float(g) * 7.5) + s * sg2
+			_box(Vector3(3.4, 0.07, 0.45), wm, Vector3(c.x, pts[0].y + 0.1, c.z), y)
+
+func _grandstand(idx: int, side_sign: float) -> void:
+	var holder := Node3D.new()
+	var p: Vector3 = pts[idx] + _side(idx) * side_sign * 30.0
+	holder.position = Vector3(p.x, pts[idx].y - 0.2, p.z)
+	holder.rotation.y = _yaw(idx)
+	add_child(holder)
+	var concrete := _mat(Color(0.62, 0.63, 0.66))
+	var base := MeshInstance3D.new()
+	var bbm := BoxMesh.new()
+	bbm.size = Vector3(16, 0.6, 38)
+	base.mesh = bbm
+	base.material_override = concrete
+	base.position = Vector3(side_sign * 5.0, 0.3, 0)
+	holder.add_child(base)
+	var seat_cols := [Color(0.78, 0.16, 0.16), Color(0.16, 0.32, 0.85), Color(0.88, 0.82, 0.72), Color(0.95, 0.75, 0.15)]
+	for r in 6:
+		var row := MeshInstance3D.new()
+		var rm2 := BoxMesh.new()
+		rm2.size = Vector3(2.3, 1.35, 36)
+		row.mesh = rm2
+		row.material_override = _mat(seat_cols[r % seat_cols.size()])
+		row.position = Vector3(side_sign * (2.1 * float(r) + 1.0), 0.9 + float(r) * 1.15, 0)
+		holder.add_child(row)
+	for pz in [-16.0, 16.0]:
+		var pole := MeshInstance3D.new()
+		var pm2 := CylinderMesh.new()
+		pm2.top_radius = 0.25
+		pm2.bottom_radius = 0.25
+		pm2.height = 11.0
+		pole.mesh = pm2
+		pole.material_override = concrete
+		pole.position = Vector3(side_sign * 11.0, 5.5, pz)
+		holder.add_child(pole)
+	var roof := MeshInstance3D.new()
+	var rfm := BoxMesh.new()
+	rfm.size = Vector3(14, 0.35, 39)
+	roof.mesh = rfm
+	roof.material_override = _mat(Color(0.3, 0.32, 0.38))
+	roof.position = Vector3(side_sign * 6.0, 11.4, 0)
+	roof.rotation.z = -side_sign * 0.1
+	holder.add_child(roof)
+
+func _floodlights() -> void:
+	var pole_m := _mat(Color(0.35, 0.36, 0.4))
+	var head_m := _mat(Color(0.9, 0.9, 0.85))
+	head_m.emission_enabled = true
+	head_m.emission = Color(1.0, 0.96, 0.82)
+	for k in 8:
+		var idx := int(float(n) * float(k) / 8.0) % n
+		var sg := 1.0 if k % 2 == 0 else -1.0
+		var pp: Vector3 = pts[idx] + _side(idx) * sg * 17.5
+		_cyl(0.18, 13.0, pole_m, Vector3(pp.x, pts[idx].y + 6.5, pp.z))
+		_box(Vector3(2.6, 0.85, 0.4), head_m, Vector3(pp.x, pts[idx].y + 13.2, pp.z), _yaw(idx))
+
+func _tire_stacks() -> void:
+	var black := _mat(Color(0.07, 0.07, 0.08))
+	var red_m := _mat(Color(0.8, 0.12, 0.12))
+	var white_m := _mat(Color(0.85, 0.85, 0.83))
+	var scored: Array = []
+	for i in n:
+		var a := pts[(i - 1 + n) % n]
+		var b := pts[i]
+		var c := pts[(i + 1) % n]
+		var disp := Vector2(c.x - 2.0 * b.x + a.x, c.z - 2.0 * b.z + a.z)
+		scored.append([disp.length(), i])
+	scored.sort_custom(_score_cmp)
+	var placed: Array = []
+	var count := 0
+	for entry in scored:
+		if count >= 14:
+			break
+		var i := int(entry[1])
+		var ok := true
+		for j in placed:
+			var dj: int = absi(i - int(j))
+			if dj < n / 18 or dj > n - n / 18:
+				ok = false
+		if not ok:
+			continue
+		placed.append(i)
+		count += 1
+		var a2 := pts[(i - 1 + n) % n]
+		var b2 := pts[i]
+		var c2 := pts[(i + 1) % n]
+		var inside := Vector2(a2.x + c2.x - 2.0 * b2.x, a2.z + c2.z - 2.0 * b2.z)
+		var s := _side(i)
+		var out_sign := -signf(Vector2(s.x, s.z).dot(inside))
+		if out_sign == 0.0:
+			out_sign = 1.0
+		var base: Vector3 = b2 + Vector3(s.x, 0.0, s.z) * out_sign * 15.5
+		var top_m: Material = red_m if count % 2 == 0 else white_m
+		for lvl in 3:
+			var m: Material = top_m if lvl == 2 else black
+			_cyl(1.15, 0.55, m, Vector3(base.x, b2.y + 0.3 + float(lvl) * 0.57, base.z))
+
+func _ad_boards() -> void:
+	var mats: Array = []
+	for c in [Color(0.8, 0.1, 0.1), Color(0.1, 0.25, 0.85), Color(0.9, 0.85, 0.8), Color(0.1, 0.1, 0.12), Color(0.95, 0.75, 0.1)]:
+		mats.append(_mat(c))
+	var stepv := maxi(2, n / 34)
+	var k := 0
+	for i in range(4, n - 2, stepv):
+		var sg := 1.0 if k % 2 == 0 else -1.0
+		var pp: Vector3 = pts[i] + _side(i) * sg * 13.9
+		_box(Vector3(0.25, 1.1, 9.0), mats[k % mats.size()], Vector3(pp.x, pts[i].y + 0.8, pp.z), _yaw(i))
+		k += 1
+
+func _trees() -> void:
+	var bb := _track_bbox()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261224
+	var trunk_m := _mat(Color(0.35, 0.22, 0.12))
+	var leaf_a := _mat(Color(0.15, 0.4, 0.15))
+	var leaf_b := _mat(Color(0.24, 0.52, 0.18))
+	var placed := 0
+	var tries := 0
+	while placed < 70 and tries < 700:
+		tries += 1
+		var x := rng.randf_range(bb.position.x - 170.0, bb.position.x + bb.size.x + 170.0)
+		var z := rng.randf_range(bb.position.y - 170.0, bb.position.y + bb.size.y + 170.0)
+		if track_id == "mandalika" and z > bb.position.y + bb.size.y + 30.0:
+			continue
+		var ok := true
+		for i in range(0, n, 2):
+			if Vector2(pts[i].x - x, pts[i].z - z).length() < 34.0:
+				ok = false
+				break
+		if not ok:
+			continue
+		placed += 1
+		var th := rng.randf_range(2.4, 3.8)
+		_cyl(0.22, th, trunk_m, Vector3(x, th * 0.5, z))
+		var sm := SphereMesh.new()
+		sm.radius = rng.randf_range(1.9, 3.1)
+		sm.height = sm.radius * 2.0
+		var fol := _mi(sm, leaf_a if placed % 2 == 0 else leaf_b, Vector3(x, th + sm.radius * 0.75, z))
+		fol.scale = Vector3(1.0, rng.randf_range(0.85, 1.3), 1.0)
+
+func _hills_and_sea() -> void:
+	var bb := _track_bbox()
+	var cx := bb.position.x + bb.size.x * 0.5
+	var cz := bb.position.y + bb.size.y * 0.5
+	var maxz := bb.position.y + bb.size.y
+	if track_id == "mandalika":
+		var sand := BoxMesh.new()
+		sand.size = Vector3(3400, 0.2, 190)
+		_mi(sand, _mat(Color(0.87, 0.76, 0.55)), Vector3(cx, -0.25, maxz + 100.0))
+		var sea := BoxMesh.new()
+		sea.size = Vector3(3400, 0.2, 1300)
+		_mi(sea, _mat(Color(0.08, 0.42, 0.62)), Vector3(cx, -0.5, maxz + 845.0))
+	var hill_m := _mat(Color(0.38, 0.46, 0.3))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 777
+	var hills := 9 if track_id == "portimao" else 6
+	for k in hills:
+		var ang := float(k) / float(hills) * TAU + rng.randf_range(-0.25, 0.25)
+		var dist := rng.randf_range(1000.0, 1500.0)
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 2.0
+		var hill := _mi(sm, hill_m, Vector3(cx + cos(ang) * dist, -25.0, cz + sin(ang) * dist))
+		hill.scale = Vector3(rng.randf_range(260.0, 430.0), rng.randf_range(80.0, 150.0), rng.randf_range(210.0, 330.0))
+
+func _build_props() -> void:
+	_gantry()
+	_grandstand(maxi(1, n / 18), 1.0)
+	_grandstand(int(float(n) * 0.52), -1.0)
+	_floodlights()
+	_tire_stacks()
+	_ad_boards()
+	_trees()
+	_hills_and_sea()
+
