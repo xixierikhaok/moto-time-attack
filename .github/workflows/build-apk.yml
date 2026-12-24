@@ -18,9 +18,30 @@ jobs:
 
       - name: Pasang build-tools dan platform
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --version
-          sdkmanager "build-tools;34.0.0" "platforms;android-34" "platform-tools"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME PATH=$PATH" | tee sdkmanager.log
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          if ! command -v sdkmanager >/dev/null 2>&1; then
+            echo "sdkmanager tidak ada di PATH; mengunduh command line tools resmi..." | tee -a sdkmanager.log
+            curl -sL -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -q /tmp/cmdtools.zip -d "$ANDROID_HOME/cmdline-tools"
+            mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+            export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          fi
+          which sdkmanager | tee -a sdkmanager.log
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "build-tools;34.0.0" "platforms;android-34" "platform-tools" 2>&1 | tee -a sdkmanager.log
+
+      - name: Diagnosis kegagalan SDK
+        if: failure()
+        run: |
+          {
+            echo "## Diagnosis sdkmanager"
+            echo '```'
+            tail -n 60 sdkmanager.log 2>/dev/null || echo "(sdkmanager.log tidak ada)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=sdkmanager::$(tail -n 40 sdkmanager.log 2>/dev/null | tr '\n' ' ' | cut -c1-3000)"
 
       - name: Buat debug keystore
         run: |
