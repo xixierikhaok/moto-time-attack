@@ -53,7 +53,6 @@ jobs:
           unzip -q /tmp/templates.tpz -d /tmp/templates
           cp -r /tmp/templates/templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
           ls "$HOME/.local/share/godot/export_templates/4.3.stable" | tee -a export.log | head -20
-          echo "::warning title=Templates terpasang::$(ls "$HOME/.local/share/godot/export_templates/4.3.stable" | tr '\n' ' ')"
 
       - name: Konfigurasi path SDK, NDK & Java di editor Godot
         run: |
@@ -87,7 +86,6 @@ jobs:
             mkdir -p "$HOME/.config/godot"
             printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$SDK" "$JAVA" > "$HOME/.config/godot/editor_settings-4.3.tres"
           fi
-          echo "::warning title=EditorSettings sesudah edit::$(grep -h '^export/android/' "$HOME/.config/godot"/editor_settings*.tres 2>/dev/null | tr '\n' ';')"
 
       - name: Export APK dengan Godot
         env:
@@ -97,8 +95,7 @@ jobs:
         run: |
           mkdir -p build
           /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --import 2>&1 | tee -a export.log
-          echo "::warning title=EditorSettings sesudah import::$(grep -h '^export/android/' "$HOME/.config/godot"/editor_settings*.tres 2>/dev/null | tr '\n' ';')"
-          /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --verbose --export-debug "Android" build/moto.apk 2>&1 | tee -a export.log
+          /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --export-debug "Android" build/moto.apk 2>&1 | tee -a export.log
 
       - name: Pastikan APK ada
         run: test -f build/moto.apk
