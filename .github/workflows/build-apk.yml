@@ -30,7 +30,12 @@ jobs:
           fi
           which sdkmanager | tee -a sdkmanager.log
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "build-tools;34.0.0" "platforms;android-34" "platform-tools" "ndk;23.2.8568313" 2>&1 | tee -a sdkmanager.log
+          sdkmanager "build-tools;34.0.0" "platforms;android-34" "platform-tools" "ndk;23.2.8568313" "cmake;3.10.2.4988404" 2>&1 | tee -a sdkmanager.log
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "ANDROID_SDK_ROOT=$ANDROID_HOME"
+            echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/23.2.8568313"
+          } >> "$GITHUB_ENV"
 
       - name: Buat debug keystore
         run: |
@@ -49,18 +54,31 @@ jobs:
           cp -r /tmp/templates/templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
           ls "$HOME/.local/share/godot/export_templates/4.3.stable" | head -20
 
-      - name: Konfigurasi path SDK & NDK di editor Godot
+      - name: Konfigurasi path SDK, NDK & Java di editor Godot
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --editor --quit 2>&1 | tail -3
-          ES="$HOME/.config/godot/editor_settings-4.3.tres"
-          ls -la "$HOME/.config/godot/" | tee -a export.log
-          if [ -f "$ES" ]; then
+          JAVA="${JAVA_HOME:-}"
+          if [ -z "$JAVA" ]; then
+            JAVA="$(dirname "$(dirname "$(readlink -f "$(which java)")")")"
+          fi
+          NDK="$SDK/ndk/23.2.8568313"
+          {
+            echo "SDK=$SDK"
+            echo "NDK=$NDK"
+            echo "JAVA=$JAVA"
+            ls -ld "$SDK" "$NDK" "$JAVA/bin/javac" "$SDK/cmake/3.10.2.4988404" 2>&1
+          } | tee -a export.log
+          /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --editor --quit 2>&1 | tee -a export.log | tail -3
+          ls -la "$HOME/.config/godot/" 2>&1 | tee -a export.log
+          for ES in "$HOME/.config/godot"/editor_settings*.tres; do
+            [ -f "$ES" ] || continue
+            echo "Mengedit $ES" | tee -a export.log
             grep -v '^android/sdk/path' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
             grep -v '^android/ndk/path' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
-            sed -i "s|^\[resource\]|[resource]\nandroid/sdk/path = \"$SDK\"\nandroid/ndk/path = \"$SDK/ndk/23.2.8568313\"|" "$ES"
-            grep -n "android/" "$ES" | tee -a export.log
-          fi
+            grep -v '^android/java/sdk/path' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
+            sed -i "s|^\[resource\]|[resource]\nandroid/sdk/path = \"$SDK\"\nandroid/ndk/path = \"$NDK\"\nandroid/java/sdk/path = \"$JAVA\"|" "$ES"
+            grep -n "^android/" "$ES" | tee -a export.log
+          done
 
       - name: Export APK dengan Godot
         env:
@@ -68,6 +86,7 @@ jobs:
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
+          mkdir -p build
           /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --import 2>&1 | tee export.log
           /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --export-debug "Android" build/moto.apk 2>&1 | tee -a export.log
 
@@ -78,6 +97,15 @@ jobs:
         with:
           name: moto-time-attack-gp-apk
           path: build/moto.apk
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: moto-build-diagnosis
+          path: |
+            export.log
+            sdkmanager.log
+          if-no-files-found: ignore
 
       - name: Diagnosis kegagalan
         if: failure()
@@ -93,4 +121,4 @@ jobs:
             tail -n 120 export.log 2>/dev/null || echo "(tidak ada)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::error title=Export errors::$(grep -iE 'error|failed|could not|not found|missing|invalid|configuration' export.log 2>/dev/null | tail -n 30 | tr '\n' ' ' | cut -c1-3000)"
+          echo "::error title=Export log tail::$(tail -n 60 export.log 2>/dev/null | tr '\n' ' ' | cut -c1-6000)"
