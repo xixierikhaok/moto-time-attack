@@ -2,7 +2,7 @@ name: Build Apex GP APK (HD)
 
 on:
   push:
-    branches: [main]
+    branches: [main, arena/5cf82449-moto-time-attack]
   workflow_dispatch:
 
 jobs:
