@@ -205,7 +205,6 @@ func _texmat(path: String, fallback: Color, rough: float = 0.9, normal_path: Str
 	var m := StandardMaterial3D.new()
 	m.roughness = rough
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.texture_repeat = BaseMaterial3D.TEXTURE_REPEAT_ENABLED
 	if ResourceLoader.exists(path):
 		m.albedo_texture = load(path)
 		if normal_path != "" and ResourceLoader.exists(normal_path):
