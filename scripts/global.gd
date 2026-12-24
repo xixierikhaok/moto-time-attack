@@ -1,5 +1,7 @@
 extends Node
 
+const MathUtils = preload("res://scripts/math_utils.gd")
+
 var track_id := "valencia"
 var bike_color := Color(0.85, 0.1, 0.1)
 var bike_name := "MD-25"
@@ -75,3 +77,20 @@ func save_best(t: String, ms: int, splits: Array, path: Array) -> void:
 		return
 	f.store_string(JSON.stringify(payload))
 	f.close()
+
+func _ready() -> void:
+	_register_inputs()
+
+func _bind(action: String, keys: Array) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	for k in keys:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = k
+		InputMap.action_add_event(action, ev)
+
+func _register_inputs() -> void:
+	_bind("steer_left", [KEY_A, KEY_LEFT])
+	_bind("steer_right", [KEY_D, KEY_RIGHT])
+	_bind("gas", [KEY_W, KEY_UP])
+	_bind("brake", [KEY_S, KEY_DOWN])

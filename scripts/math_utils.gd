@@ -1,4 +1,3 @@
-class_name MathUtils
 extends RefCounted
 
 # Pure, testable helpers. No node/scene dependencies so they can be exercised

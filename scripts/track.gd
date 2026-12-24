@@ -1,5 +1,7 @@
 extends Node3D
 
+const MathUtils = preload("res://scripts/math_utils.gd")
+
 const ROAD_W := 12.0
 const GRAVEL_W := 6.0
 const LAPS := 3

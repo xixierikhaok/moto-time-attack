@@ -298,7 +298,7 @@ func step(delta: float, ground_y: float) -> void:
 
 	lean = lerpf(lean, steer, minf(1.0, 8.0 * delta))
 	for w in spinners:
-		(w as Node3D).rotation.x -= speed * dt / 0.42
+		(w as Node3D).rotation.x -= speed * delta / 0.42
 	if front_steer != null:
 		front_steer.rotation.y = -steer * 0.22
 	# Lean visual makin ekstrem saat slide.
