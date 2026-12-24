@@ -1,0 +1,16 @@
+# Godot 4+ editor cache (regenerated on import; do not commit)
+.godot/
+
+# Android build output
+build/
+
+# Keystores / signing secrets — never commit
+*.keystore
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+
+# Browser preview prototype (replika web untuk coba fisik di browser;
+# bukan bagian dari build Godot)
+preview/

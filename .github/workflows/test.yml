@@ -1,0 +1,28 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unduh Godot 4.3 (headless)
+        run: |
+          curl -L -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip"
+          unzip -o godot.zip
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          mv Godot_v4.3-stable_linux.x86_64 godot
+
+      - name: Import proyek (generate cache class MathUtils)
+        run: ./godot --headless --import 2>&1 | tail -5
+
+      - name: Jalankan unit test (headless)
+        run: |
+          ./godot --headless --script res://scripts/test_runner.gd 2>&1 | tee test.log
+          grep -q "ALL TESTS PASSED" test.log
