@@ -3,7 +3,7 @@ extends SceneTree
 # Run with:  godot --headless --script res://scripts/test_runner.gd
 # Exits non-zero if any check fails.
 
-func _initialize() -> void:
+func _init() -> void:
 	var failures := 0
 
 	failures += _check("fmt 0", MathUtils.fmt(0) == "0:00.000", MathUtils.fmt(0))
