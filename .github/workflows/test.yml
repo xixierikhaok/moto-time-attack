@@ -26,3 +26,14 @@ jobs:
         run: |
           ./godot --headless --script res://scripts/test_runner.gd 2>&1 | tee test.log
           grep -q "ALL TESTS PASSED" test.log
+
+      - name: Output test (diagnosis)
+        if: always()
+        run: |
+          {
+            echo "## Output test Godot"
+            echo '```'
+            tail -n 60 test.log 2>/dev/null || echo "(test.log tidak ada)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=Output test::$(tail -n 40 test.log 2>/dev/null | tr '\n' ' ' | cut -c1-3000)"
