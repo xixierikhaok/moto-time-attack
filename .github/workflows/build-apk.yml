@@ -70,15 +70,22 @@ jobs:
           } | tee -a export.log
           /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --editor --quit 2>&1 | tee -a export.log | tail -3
           ls -la "$HOME/.config/godot/" 2>&1 | tee -a export.log
+          FOUND=0
           for ES in "$HOME/.config/godot"/editor_settings*.tres; do
             [ -f "$ES" ] || continue
+            FOUND=1
             echo "Mengedit $ES" | tee -a export.log
-            grep -v '^android/sdk/path' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
-            grep -v '^android/ndk/path' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
-            grep -v '^android/java/sdk/path' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
-            sed -i "s|^\[resource\]|[resource]\nandroid/sdk/path = \"$SDK\"\nandroid/ndk/path = \"$NDK\"\nandroid/java/sdk/path = \"$JAVA\"|" "$ES"
-            grep -n "^android/" "$ES" | tee -a export.log
+            grep -v '^export/android/android_sdk_path' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
+            grep -v '^export/android/java_sdk_path' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
+            grep -v '^android/' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
+            sed -i "s|^\[resource\]|[resource]\nexport/android/android_sdk_path = \"$SDK\"\nexport/android/java_sdk_path = \"$JAVA\"|" "$ES"
+            grep -n "^export/android/" "$ES" | tee -a export.log
           done
+          if [ "$FOUND" = "0" ]; then
+            echo "editor_settings tidak ditemukan; membuat baru" | tee -a export.log
+            mkdir -p "$HOME/.config/godot"
+            printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$SDK" "$JAVA" > "$HOME/.config/godot/editor_settings-4.3.tres"
+          fi
 
       - name: Export APK dengan Godot
         env:
@@ -121,4 +128,4 @@ jobs:
             tail -n 120 export.log 2>/dev/null || echo "(tidak ada)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::error title=Export log tail::$(tail -n 60 export.log 2>/dev/null | tr '\n' ' ' | cut -c1-6000)"
+          echo "::error title=Export log relevan::$(grep -iE 'android|sdk|java|keystore|template|error|failed' export.log 2>/dev/null | tail -n 40 | tr '\n' ' ' | cut -c1-6000)"
