@@ -32,36 +32,31 @@ jobs:
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "build-tools;34.0.0" "platforms;android-34" "platform-tools" 2>&1 | tee -a sdkmanager.log
 
-      - name: Diagnosis kegagalan SDK
-        if: failure()
-        run: |
-          {
-            echo "## Diagnosis sdkmanager"
-            echo '```'
-            tail -n 60 sdkmanager.log 2>/dev/null || echo "(sdkmanager.log tidak ada)"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          echo "::error title=sdkmanager::$(tail -n 40 sdkmanager.log 2>/dev/null | tr '\n' ' ' | cut -c1-3000)"
-
       - name: Buat debug keystore
         run: |
           keytool -genkey -v -keystore $RUNNER_TEMP/debug.keystore -storepass android \
             -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
             -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Unduh Godot dan template export 4.3 (godot-builds)
+        run: |
+          curl -sL -o /tmp/godot.zip "https://github.com/godotengine/godot-builds/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godotbin
+          chmod +x /tmp/godotbin/Godot_v4.3-stable_linux.x86_64
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          curl -sL -o /tmp/templates.tpz "https://github.com/godotengine/godot-builds/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz"
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          cp -r /tmp/templates/templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          ls "$HOME/.local/share/godot/export_templates/4.3.stable" | head -20
+
       - name: Export APK dengan Godot
-        # Pinned to a full commit SHA for supply-chain safety.
-        uses: firebelley/godot-export@29965918cc35b77c465839035775e0e12dc87029
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/debug.keystore
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
-        with:
-          # Mirror resmi (godot-builds) lebih andal daripada tuxfamily.
-          godot_executable_download_url: https://github.com/godotengine/godot-builds/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
-          godot_export_templates_download_url: https://github.com/godotengine/godot-builds/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
-          relative_project_path: ./
-          archive_output: false
+        run: |
+          /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --import 2>&1 | tee export.log
+          /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --export-debug "Android" build/moto.apk 2>&1 | tee -a export.log
 
       - name: Pastikan APK ada
         run: test -f build/moto.apk
@@ -70,3 +65,19 @@ jobs:
         with:
           name: moto-time-attack-gp-apk
           path: build/moto.apk
+
+      - name: Diagnosis kegagalan
+        if: failure()
+        run: |
+          {
+            echo "## Diagnosis Build APK"
+            echo '### sdkmanager.log'
+            echo '```'
+            tail -n 40 sdkmanager.log 2>/dev/null || echo "(tidak ada)"
+            echo '```'
+            echo '### export.log (import + export Godot)'
+            echo '```'
+            tail -n 120 export.log 2>/dev/null || echo "(tidak ada)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=Export Godot::$(tail -n 50 export.log 2>/dev/null | tr '\n' ' ' | cut -c1-3000)"
