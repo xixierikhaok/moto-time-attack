@@ -30,7 +30,7 @@ jobs:
           fi
           which sdkmanager | tee -a sdkmanager.log
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "build-tools;34.0.0" "platforms;android-34" "platform-tools" 2>&1 | tee -a sdkmanager.log
+          sdkmanager "build-tools;34.0.0" "platforms;android-34" "platform-tools" "ndk;23.2.8568313" 2>&1 | tee -a sdkmanager.log
 
       - name: Buat debug keystore
         run: |
@@ -48,6 +48,19 @@ jobs:
           unzip -q /tmp/templates.tpz -d /tmp/templates
           cp -r /tmp/templates/templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
           ls "$HOME/.local/share/godot/export_templates/4.3.stable" | head -20
+
+      - name: Konfigurasi path SDK & NDK di editor Godot
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          /tmp/godotbin/Godot_v4.3-stable_linux.x86_64 --headless --editor --quit 2>&1 | tail -3
+          ES="$HOME/.config/godot/editor_settings-4.3.tres"
+          ls -la "$HOME/.config/godot/" | tee -a export.log
+          if [ -f "$ES" ]; then
+            grep -v '^android/sdk/path' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
+            grep -v '^android/ndk/path' "$ES" > /tmp/es.tres && mv /tmp/es.tres "$ES"
+            sed -i "s|^\[resource\]|[resource]\nandroid/sdk/path = \"$SDK\"\nandroid/ndk/path = \"$SDK/ndk/23.2.8568313\"|" "$ES"
+            grep -n "android/" "$ES" | tee -a export.log
+          fi
 
       - name: Export APK dengan Godot
         env:
@@ -80,4 +93,4 @@ jobs:
             tail -n 120 export.log 2>/dev/null || echo "(tidak ada)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::error title=Export errors::$(grep -iE 'error|failed' export.log 2>/dev/null | tail -n 25 | tr '\n' ' ' | cut -c1-3000)"
+          echo "::error title=Export errors::$(grep -iE 'error|failed|could not|not found|missing|invalid|configuration' export.log 2>/dev/null | tail -n 30 | tr '\n' ' ' | cut -c1-3000)"
